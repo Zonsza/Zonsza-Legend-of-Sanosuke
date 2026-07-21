@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Zonsza: Legend of Sanosuke</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box}
+  body{margin:0;background:#0c1012;color:#f5eee7;font-family:Georgia,serif;display:grid;place-items:center;min-height:100vh}
+  #wrap{width:min(100vw,1100px);padding:12px}
+  #hud{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+  .panel{background:#171b1d;border:2px solid #6b5646;border-radius:12px;padding:8px 12px;box-shadow:inset 0 0 0 2px #261d18}
+  #game{width:100%;aspect-ratio:16/9;display:block;background:#89a7b0;border:4px solid #3a2c25;border-radius:10px;image-rendering:pixelated}
+  #dialog{margin-top:8px;min-height:58px;font-size:17px}
+  #controls{display:grid;grid-template-columns:repeat(3,64px);gap:6px;justify-content:center;margin-top:10px}
+  button{font:inherit;color:#fff;background:#2b3233;border:2px solid #7b6858;border-radius:10px;padding:12px;touch-action:manipulation}
+  #attack{grid-column:3;grid-row:2/4;background:#633c4e}
+  #interact{grid-column:1;grid-row:2/4;background:#3f5a4d}
+  .small{font-size:14px;opacity:.8}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud">
+    <div class="panel"><b>ZONSZA</b>　♥ <span id="hp">6</span>/6</div>
+    <div class="panel">Spirits <span id="kills">0</span>/3　|　Quest: <span id="quest">Find the Elder</span></div>
+  </div>
+  <canvas id="game" width="960" height="540"></canvas>
+  <div id="dialog" class="panel">A cold breeze moves through the cherry blossoms...</div>
+  <div id="controls">
+    <span></span><button data-k="up">▲</button><span></span>
+    <button id="interact">INTERACT</button><button data-k="left">◀</button><button id="attack">ATTACK</button>
+    <span></span><button data-k="down">▼</button><button data-k="right">▶</button>
+  </div>
+  <p class="small">Keyboard: WASD / arrows to move, Space to attack, E to interact.</p>
+</div>
+<script>
+const c=document.querySelector('#game'),x=c.getContext('2d');
+const msg=document.querySelector('#dialog'), hpEl=document.querySelector('#hp'),kEl=document.querySelector('#kills'),qEl=document.querySelector('#quest');
+const W=c.width,H=c.height;
+let keys={},t=0;
+const world={w:1800,h:1300};
+const player={x:240,y:1080,a:-1.1,hp:6,inv:0,swing:0,speed:3.1};
+const elder={x:620,y:875};
+const shrine={x:1510,y:250,open:false};
+const enemies=[
+{x:930,y:820,hp:3,alive:true,phase:0},
+{x:1250,y:650,hp:3,alive:true,phase:2},
+{x:1450,y:470,hp:3,alive:true,phase:4}
+];
+let spoken=false,kills=0,won=false;
+const trees=[];
+for(let i=0;i<75;i++){
+  let tx=100+Math.random()*1600,ty=120+Math.random()*1080;
+  if(Math.hypot(tx-240,ty-1080)<180||Math.hypot(tx-elder.x,ty-elder.y)<120||Math.hypot(tx-shrine.x,ty-shrine.y)<150) continue;
+  trees.push({x:tx,y:ty,s:.75+Math.random()*.6});
+}
+function say(s){msg.textContent=s}
+function ui(){
+ hpEl.textContent=player.hp;kEl.textContent=kills;
+ qEl.textContent=!spoken?'Find the Elder':kills<3?'Defeat the shadow spirits':!shrine.open?'Return to the Elder':'Claim Sanosuke';
+}
+function circleHit(ax,ay,bx,by,r){return Math.hypot(ax-bx,ay-by)<r}
+function blocked(nx,ny){
+ if(nx<80||ny<80||nx>world.w-80||ny>world.h-80)return true;
+ for(const tr of trees) if(circleHit(nx,ny,tr.x,tr.y,26*tr.s)) return true;
+ if(circleHit(nx,ny,shrine.x,shrine.y,75)&&!shrine.open)return true;
+ return false;
+}
+function move(dx,dy){
+ if(won)return;
+ const n=Math.hypot(dx,dy)||1; dx/=n;dy/=n;
+ player.a=Math.atan2(dy,dx);
+ let nx=player.x+dx*player.speed,ny=player.y+dy*player.speed;
+ if(!blocked(nx,player.y))player.x=nx;
+ if(!blocked(player.x,ny))player.y=ny;
+}
+function attack(){
+ if(player.swing||won)return;
+ player.swing=18;
+ enemies.forEach(e=>{
+  if(!e.alive)return;
+  const d=Math.hypot(e.x-player.x,e.y-player.y);
+  const ang=Math.atan2(e.y-player.y,e.x-player.x);
+  let da=Math.atan2(Math.sin(ang-player.a),Math.cos(ang-player.a));
+  if(d<105&&Math.abs(da)<1.0){
+    e.hp--;say('Your blade tears through the shadow.');
+    if(e.hp<=0){e.alive=false;kills++;say('The spirit dissolves into crimson petals.');ui()}
+  }
+ });
+}
+function interact(){
+ if(circleHit(player.x,player.y,elder.x,elder.y,105)){
+   if(!spoken){spoken=true;say('ELDER: Zonsza... Sanosuke sleeps beyond the blossom gate. Defeat the three spirits and return to me.');ui()}
+   else if(kills<3)say(`ELDER: ${3-kills} spirit${3-kills===2?'s':''} remain.`);
+   else if(!shrine.open){shrine.open=true;say('ELDER: The forest accepts you. The shrine gate is open.');ui()}
+   else say('ELDER: Go. The blade has waited long enough.');
+ } else if(circleHit(player.x,player.y,shrine.x,shrine.y,115)){
+   if(shrine.open){won=true;say('You draw SANOSUKE from the stone. The forest bows to its new wielder.');ui()}
+   else say('A violet barrier hums across the shrine entrance.');
+ } else say('Only the rustle of blossoms answers.');
+}
+function update(){
+ t++;
+ if(player.inv>0)player.inv--; if(player.swing>0)player.swing--;
+ let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+ let dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+ if(dx||dy)move(dx,dy);
+ for(const e of enemies){
+  if(!e.alive||won)continue;
+  e.phase+=.025;
+  let d=Math.hypot(player.x-e.x,player.y-e.y);
+  if(d<360&&d>48){e.x+=(player.x-e.x)/d*.75;e.y+=(player.y-e.y)/d*.75}
+  if(d<48&&player.inv===0){player.hp--;player.inv=90;say('A shadow spirit strikes you!');ui();if(player.hp<=0){say('Zonsza falls beneath the blossoms. Refresh to try again.');won=true}}
+ }
+}
+function proj(wx,wy,h=0){
+ const camX=player.x,camY=player.y-40;
+ const sx=W/2+(wx-camX);
+ const sy=H*.70+(wy-camY)*.52-h;
+ return {x:sx,y:sy,scale:Math.max(.45,1-(sy-H*.2)/900)};
+}
+function shadow(px,py,r,a=.28){x.fillStyle=`rgba(0,0,0,${a})`;x.beginPath();x.ellipse(px,py,r,r*.35,0,0,7);x.fill()}
+function drawGround(){
+ let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#9bb1bb');g.addColorStop(.42,'#68806f');g.addColorStop(1,'#294b3a');x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.fillStyle='#8d7564';x.beginPath();
+ const pts=[[250,540],[420,430],[515,350],[585,270],[650,200]];
+ x.moveTo(pts[0][0],pts[0][1]);pts.forEach(p=>x.lineTo(p[0]+55,p[1]));for(let i=pts.length-1;i>=0;i--)x.lineTo(pts[i][0]-55,pts[i][1]);x.closePath();x.fill();
+}
+function drawTree(tr){
+ const p=proj(tr.x,tr.y),s=tr.s*p.scale;
+ if(p.y<-100||p.y>650||p.x<-120||p.x>1080)return;
+ shadow(p.x,p.y,42*s);
+ x.fillStyle='#4a2f29';x.fillRect(p.x-9*s,p.y-88*s,18*s,88*s);
+ x.fillStyle='#613b32';x.fillRect(p.x-3*s,p.y-88*s,7*s,88*s);
+ const blobs=[[-30,-96,38],[10,-120,44],[42,-92,36],[-4,-155,40]];
+ blobs.forEach(b=>{x.fillStyle='#db86ad';x.beginPath();x.arc(p.x+b[0]*s,p.y+b[1]*s,b[2]*s,0,7);x.fill();x.fillStyle='#f0a9c6';x.beginPath();x.arc(p.x+(b[0]-8)*s,p.y+(b[1]-8)*s,b[2]*.55*s,0,7);x.fill()});
+}
+function drawHumanoid(wx,wy,kind){
+ const p=proj(wx,wy),s=p.scale;shadow(p.x,p.y,20*s);
+ if(kind==='elder'){x.fillStyle='#6e5d54';x.beginPath();x.moveTo(p.x,p.y-62*s);x.lineTo(p.x-24*s,p.y);x.lineTo(p.x+24*s,p.y);x.fill();x.fillStyle='#d3b08c';x.beginPath();x.arc(p.x,p.y-70*s,12*s,0,7);x.fill();x.strokeStyle='#c7c2b9';x.lineWidth=5*s;x.beginPath();x.moveTo(p.x,p.y-64*s);x.lineTo(p.x,p.y-38*s);x.stroke();return}
+ if(kind==='enemy'){x.fillStyle='#24182e';x.beginPath();x.arc(p.x,p.y-34*s,25*s,0,7);x.fill();x.fillStyle='#aa86c7';x.fillRect(p.x-10*s,p.y-42*s,5*s,4*s);x.fillRect(p.x+5*s,p.y-42*s,5*s,4*s);return}
+ x.fillStyle=player.inv&&Math.floor(player.inv/6)%2?'rgba(255,255,255,.4)':'#15161a';x.fillRect(p.x-16*s,p.y-55*s,32*s,48*s);
+ x.fillStyle='#c18b66';x.beginPath();x.arc(p.x,p.y-64*s,13*s,0,7);x.fill();
+ x.fillStyle='#0a0b0d';x.beginPath();x.arc(p.x,p.y-71*s,17*s,3.2,6.2);x.fill();
+ x.strokeStyle=won?'#e7ecff':'#b8aa8b';x.lineWidth=5*s;x.beginPath();x.moveTo(p.x+12*s,p.y-48*s);x.lineTo(p.x+30*Math.cos(player.a)*s,p.y-48*s+30*Math.sin(player.a)*s);x.stroke();
+ if(player.swing){x.strokeStyle='#fff7da';x.lineWidth=6*s;x.beginPath();x.arc(p.x,p.y-45*s,48*s,player.a-.8,player.a+.8);x.stroke()}
+}
+function drawShrine(){
+ const p=proj(shrine.x,shrine.y),s=p.scale;shadow(p.x,p.y,65*s);
+ x.fillStyle='#7e2431';x.fillRect(p.x-60*s,p.y-110*s,14*s,110*s);x.fillRect(p.x+46*s,p.y-110*s,14*s,110*s);x.fillRect(p.x-75*s,p.y-120*s,150*s,15*s);x.fillStyle='#b43b4c';x.fillRect(p.x-58*s,p.y-140*s,116*s,18*s);
+ x.fillStyle=shrine.open?'rgba(245,220,130,.3)':'rgba(117,75,161,.65)';x.fillRect(p.x-43*s,p.y-105*s,86*s,105*s);
+ if(won){x.fillStyle='#eef2ff';x.fillRect(p.x-4*s,p.y-90*s,8*s,75*s)}
+}
+function draw(){
+ drawGround();
+ let objects=[...trees.map(o=>({y:o.y,f:()=>drawTree(o)})),{y:elder.y,f:()=>drawHumanoid(elder.x,elder.y,'elder')},{y:shrine.y,f:drawShrine},...enemies.filter(e=>e.alive).map(e=>({y:e.y,f:()=>drawHumanoid(e.x,e.y,'enemy')})),{y:player.y,f:()=>drawHumanoid(player.x,player.y,'player')}];
+ objects.sort((a,b)=>a.y-b.y).forEach(o=>o.f());
+ for(let i=0;i<28;i++){let px=(i*97+t*.35)%W,py=(i*53+t*.55)%H;x.fillStyle='rgba(255,191,218,.72)';x.fillRect(px,py,5,3)}
+ if(won){x.fillStyle='rgba(10,8,12,.55)';x.fillRect(0,0,W,H);x.fillStyle='#fff1df';x.textAlign='center';x.font='bold 42px Georgia';x.fillText('SANOSUKE AWAKENS',W/2,230);x.font='24px Georgia';x.fillText('Chapter I Complete',W/2,275)}
+}
+function loop(){update();draw();requestAnimationFrame(loop)}
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key===' ')attack();if(e.key.toLowerCase()==='e')interact()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.querySelectorAll('[data-k]').forEach(b=>{let k=b.dataset.k;b.addEventListener('pointerdown',()=>keys[k]=true);b.addEventListener('pointerup',()=>keys[k]=false);b.addEventListener('pointerleave',()=>keys[k]=false)});
+document.querySelector('#attack').onclick=attack;document.querySelector('#interact').onclick=interact;
+ui();loop();
+</script>
+</body>
+</html>
